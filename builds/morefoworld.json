@@ -5,6 +5,15 @@
   "archived": false,
   "builds": [
     {
+      "commit_hash": "3ba42d1a4d4a75ba87387e795e52b25962853da1",
+      "commit_message": "use fibuild from FoliaDevBundle",
+      "commit_date": "2026-11-30T17:09:10+07:00",
+      "artifact_name": "MoreFoWorld-1.17.0-all.jar",
+      "artifact_path": "artifacts/morefoworld/3ba42d1a4d4a75ba87387e795e52b25962853da1/MoreFoWorld-1.17.0-all.jar",
+      "build_status": "success",
+      "build_date": "2026-11-30T17:58:55Z"
+    },
+    {
       "commit_hash": "9e8e9bea3062ba5ea0c75b28fd7a4c8e86673d3d",
       "commit_message": "back to official Folia",
       "commit_date": "2026-11-26T21:41:52+07:00",
