@@ -58,6 +58,32 @@ To add a new project to the build pipeline, create a new JSON file in the `proje
 - `java_version` / `node_version`: Specific version required.
 - `archived`: Set to `true` to display as archived and skip future builds.
 
+## Gitfile-based projects
+
+A fork managed with [GitFile](https://github.com/ProjectUnified/GitFile) keeps no sources in its
+repository: they are generated from the upstream commit in `upstream.ref` and patched with
+`patches/`. Projects like this (a `gitfile.json` at the repository root) need no extra
+configuration — `setup`, `build_command` and `artifact_pattern` stay the same:
+
+```json
+{
+  "name": "PlayerKits2-Folia",
+  "repository": "Folia-Inquisitors/PlayerKits2-Folia",
+  "branch": "main",
+  "build_command": "mvn clean package -B",
+  "artifact_pattern": "target/PlayerKits2-*.jar",
+  "setup": "java",
+  "java_version": "25"
+}
+```
+
+For those projects the build runs from an image derived from the configured build image
+(`releases-gitfile-<image>`) with `git` and the pinned `gitfile.py` source added, and the container
+command becomes `gitfile sync && <build_command>`. The tool is not on any package manager, so it is
+fetched from the [GitFile repository](https://github.com/ProjectUnified/GitFile) at the commit in
+`GITFILE_REF` (`scripts/build.py`); bump that constant to upgrade it. `gitfile sync` clones the
+pinned upstream into the work tree inside the container, so no sources are committed or cached.
+
 ## Local Development
 
 You can run the build script locally using `uv`:

@@ -14,6 +14,7 @@ Builds projects in isolated Docker containers and manages artifact lifecycle.
 
 from __future__ import annotations
 import argparse
+import io
 import os
 import shutil
 import subprocess
@@ -23,6 +24,13 @@ from pathlib import Path
 import docker
 from git import Repo
 from pydantic import BaseModel, Field
+
+# GitFile (one patch per file) forks keep no sources in their repo: they are
+# generated from `upstream.ref`. Pin the tool version used to materialize them.
+GITFILE_REF = "ac91bf600f46d9155efb013e010603cd72df88ea"
+GITFILE_URL = (
+    f"https://raw.githubusercontent.com/ProjectUnified/GitFile/{GITFILE_REF}/gitfile.py"
+)
 
 # --- Models ---
 
@@ -106,6 +114,15 @@ def get_docker_image(config: ProjectConfig) -> str:
         return f"node:{config.node_version}"
     return "ubuntu:22.04"
 
+def gitfile_dockerfile(base_image: str) -> str:
+    return f"""FROM {base_image}
+RUN apt-get update \\
+ && apt-get install -y --no-install-recommends git python3 curl ca-certificates \\
+ && curl -fsSL {GITFILE_URL} -o /usr/local/bin/gitfile \\
+ && chmod +x /usr/local/bin/gitfile \\
+ && rm -rf /var/lib/apt/lists/*
+"""
+
 # --- Main Orchestrator ---
 
 class Orchestrator:
@@ -131,6 +148,24 @@ class Orchestrator:
             data = idx.read_bytes()
             if not dest.exists() or dest.read_bytes() != data:
                 dest.write_bytes(data)
+
+    def gitfile_image(self, base_image: str) -> str:
+        """Build (once) an image with gitfile on top of the project's build image."""
+        tag = "releases-gitfile-" + base_image.replace("/", "-").replace(":", "-")
+        try:
+            self.docker.images.get(tag)
+            return tag
+        except docker.errors.ImageNotFound:
+            pass
+        log(f"Building {tag} from {base_image}...")
+        self.docker.images.build(
+            fileobj=io.BytesIO(gitfile_dockerfile(base_image).encode()),
+            tag=tag,
+            rm=True,
+            forcerm=True,
+            pull=True,
+        )
+        return tag
 
     def needs_build(self, pid: str, config: ProjectConfig, remote_head: str | None) -> bool:
         if not remote_head:
@@ -213,6 +248,13 @@ class Orchestrator:
 
             # Docker Configuration
             img = get_docker_image(config)
+            command = config.build_command
+            # gitfile forks generate their sources from the pinned upstream
+            # commit, so materialize the tree before building.
+            if (clone_dir / "gitfile.json").is_file():
+                img = self.gitfile_image(img)
+                command = f"gitfile sync && {command}"
+                log("Gitfile fork: 'gitfile sync' runs before the build")
             vols = {
                 clone_dir: "/workspace",
                 home_dir: "/home/builder"
@@ -242,12 +284,12 @@ class Orchestrator:
                 npm.mkdir(parents=True, exist_ok=True)
                 vols[npm] = "/home/builder/.npm"
 
-            log(f"Command: {config.build_command}")
+            log(f"Command: {command}")
 
             # Run via Docker SDK
             container = self.docker.containers.run(
                 img,
-                command=["sh", "-c", config.build_command],
+                command=["sh", "-c", command],
                 volumes={str(s.resolve()): {"bind": d, "mode": "rw"} for s, d in vols.items()},
                 environment=envs,
                 user=f"{os.getuid()}:{os.getgid()}",
