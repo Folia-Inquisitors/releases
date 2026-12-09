@@ -32,6 +32,9 @@ GITFILE_URL = (
     f"https://raw.githubusercontent.com/ProjectUnified/GitFile/{GITFILE_REF}/gitfile.py"
 )
 
+# Builds kept per project unless the project sets `keep_last` (0 = unlimited).
+DEFAULT_KEEP_LAST = 5
+
 # --- Models ---
 
 class ProjectConfig(BaseModel):
@@ -126,7 +129,7 @@ RUN apt-get update \\
 # --- Main Orchestrator ---
 
 class Orchestrator:
-    def __init__(self, root: Path, site: Path, docker_client: docker.DockerClient | None, keep_last: int = 0):
+    def __init__(self, root: Path, site: Path, docker_client: docker.DockerClient | None, keep_last: int = DEFAULT_KEEP_LAST):
         self.root = root
         self.site = site
         self.work = root / ".work"
@@ -200,6 +203,11 @@ class Orchestrator:
                 if adir.is_dir():
                     shutil.rmtree(adir, ignore_errors=True)
 
+    def _save(self, pid: str, data: ProjectBuilds, data_path: Path, config: ProjectConfig):
+        keep = config.keep_last if config.keep_last > 0 else self.keep_last
+        self._prune(pid, data, keep)
+        data_path.write_text(data.model_dump_json(indent=2))
+
     def run_build(self, pid: str, config: ProjectConfig, remote_head: str | None = None):
         repo_url = resolve_repo(config.repository)
         data_path = self.site / "builds" / f"{pid}.json"
@@ -224,6 +232,7 @@ class Orchestrator:
 
         if not self.needs_build(pid, config, remote_head):
             log(f"Result: Already built ({(remote_head or '')[:7]}), skipping.")
+            self._save(pid, data, data_path, config)  # still applies retention
             return
 
         clone_dir = self.work / pid
@@ -328,9 +337,7 @@ class Orchestrator:
                 build_status="success" if ok else "failed",
                 build_date=now()
             ))
-            keep = config.keep_last if config.keep_last > 0 else self.keep_last
-            self._prune(pid, data, keep)
-            data_path.write_text(data.model_dump_json(indent=2))
+            self._save(pid, data, data_path, config)
             log(f"Result: {'SUCCESS' if ok else 'FAILED'}")
 
         except Exception as e:
@@ -340,9 +347,7 @@ class Orchestrator:
                 build_status="failed",
                 build_date=now()
             ))
-            keep = config.keep_last if config.keep_last > 0 else self.keep_last
-            self._prune(pid, data, keep)
-            data_path.write_text(data.model_dump_json(indent=2))
+            self._save(pid, data, data_path, config)
 
     def finalize(self):
         projects = []
@@ -387,7 +392,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--site-dir", default=str(root / "staging"))
     ap.add_argument("--only", action="append", default=[])
-    ap.add_argument("--keep-last", type=int, default=0)
+    ap.add_argument("--keep-last", type=int, default=DEFAULT_KEEP_LAST)
     ap.add_argument("--finalize-only", action="store_true",
                     help="regenerate index.html/projects.json without building (merge step)")
     args = ap.parse_args()

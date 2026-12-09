@@ -6,7 +6,7 @@ Subcommands (each maps to one workflow step):
   checkout  init/fetch/checkout the gh-pages site repo (sparse for build jobs)
   overlay   merge per-project snapshots into the publish checkout
   message   derive the publish commit message from working-tree status
-  push      commit site deltas (no-op when clean) and push with retry
+  push      push the site as one fresh gh-pages commit (force, no history)
   notify    send notification for newly built projects via Discord Webhook
 """
 
@@ -225,11 +225,14 @@ def cmd_push(args: argparse.Namespace) -> int:
         log("site: no changes, skipping push")
         (site / ".new_builds").unlink(missing_ok=True)
         return 0
-    git(site, "-c", "user.name=github-actions[bot]",
-        "-c", "user.email=github-actions[bot]@users.noreply.github.com",
-        "commit", "-m", args.message)
+    # Root commit every run: gh-pages keeps no history, only the current tree.
+    tree = git(site, "write-tree").stdout.strip()
+    commit = git(site, "-c", "user.name=github-actions[bot]",
+                 "-c", "user.email=github-actions[bot]@users.noreply.github.com",
+                 "commit-tree", tree, "-m", args.message).stdout.strip()
+    git(site, "update-ref", "refs/heads/gh-pages", commit)
     for attempt in (1, 2, 3):
-        if git(site, "push", "origin", "gh-pages", check=False).returncode == 0:
+        if git(site, "push", "--force", "origin", "gh-pages", check=False).returncode == 0:
             log("pushed")
             if built:
                 Path(site, ".new_builds").write_text(",".join(sorted(built)))
@@ -239,7 +242,6 @@ def cmd_push(args: argparse.Namespace) -> int:
         if attempt == 3:
             print("site: push failed after 3 attempts", file=sys.stderr, flush=True)
             return 1
-        git(site, "pull", "--rebase", "origin", "gh-pages")
     return 1
 
 

@@ -15,8 +15,9 @@ To run the build system locally or in CI, you need:
 1.  **Project Definitions**: Projects are defined in the `projects/` directory as JSON files.
 2.  **Automated Builds**: A GitHub Action runs daily (or on push), scanning the `projects/` folder. Each project builds in its own parallel job against a sparse checkout of its prior state; a single publish job then merges all outputs and pushes one atomic commit.
 3.  **Docker Isolation**: Each project is built inside a dedicated Docker container (Maven or Node.js) to ensure maximum reproducibility and isolation.
-4.  **Persistent History**: Build metadata and artifacts persist on the `gh-pages` branch via incremental commits — each run commits only changed files (`builds/*.json`, new `artifacts/**`, plus `projects.json`/`index.html` when actually changed), never a full-site re-upload.
-5.  **Release Website**: A clean, structured dashboard (`index.html`) lazy-loads the build history and provides direct download links. The site is branch-based Pages served from `gh-pages`; runs that find no newer upstream commits push nothing.
+4.  **Stateless Publishing**: Each publish run creates a single fresh root commit on `gh-pages` and force-pushes it, so the branch holds only the current site tree and never accumulates history. Only changed files (`builds/*.json`, new `artifacts/**`, plus `projects.json`/`index.html`) show up in that commit.
+5.  **Bounded Artifacts**: Only the newest `keep_last` builds of each project are kept (default 5). Older build entries and their `artifacts/<id>/<commit>/` directories are pruned on every run.
+6.  **Release Website**: A clean, structured dashboard (`index.html`) lazy-loads the build history and provides direct download links. The site is branch-based Pages served from `gh-pages`; runs that find no newer upstream commits push nothing.
 
 ## Getting Started (Use this for your own projects)
 
@@ -57,6 +58,7 @@ To add a new project to the build pipeline, create a new JSON file in the `proje
 - `setup`: `java` or `node` (determines the build environment).
 - `java_version` / `node_version`: Specific version required.
 - `archived`: Set to `true` to display as archived and skip future builds.
+- `keep_last`: How many builds (and their artifacts) to keep for this project. Defaults to 5; set to `0` to inherit the run-wide value.
 
 ## Gitfile-based projects
 
@@ -103,6 +105,8 @@ For targeted runs, use `--site-dir` to pick the output directory and `--only <id
 ```bash
 uv run scripts/build.py --site-dir /tmp/site --only my-project
 ```
+
+`--keep-last N` sets how many builds per project survive pruning (5 by default, `0` keeps everything). A project's `keep_last` overrides it.
 
 To view the website locally, you can serve the output directory:
 
